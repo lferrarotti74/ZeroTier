@@ -20,6 +20,13 @@ on:
         description: 'Purpose of Run This Workflow?'
         required: true
         type: string
+      update_digest:
+        description: 'Update the stored Alpine digest after this manual build'
+        required: false
+        default: false
+        type: boolean
+  schedule:
+    - cron: '0 6 * * *'  # Daily at 6 AM UTC
   push:
     branches:
       - "main"
@@ -120,6 +127,42 @@ env:
   GHCR_IMAGE: ghcr.io/${{ github.repository_owner }}/zerotier
 
 jobs:
+  # Check if the Alpine base image has been updated.
+  # Only scheduled runs are skipped when nothing changed; every other trigger always builds.
+  check-base-image:
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
+      update_reason: ${{ steps.check.outputs.update_reason }}
+      alpine_digest: ${{ steps.check.outputs.digest }}
+    steps:
+      - name: Check Alpine Linux updates
+        id: check
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.update_digest)
+        env:
+          STORED_DIGEST: ${{ vars.ALPINE_DIGEST }}
+        run: |
+          # Same tag as the FROM lines in the Dockerfile
+          NEW_DIGEST=$(docker buildx imagetools inspect alpine:3 --format '{{json .Manifest}}' | jq -r '.digest // empty')
+
+          if [[ ! "$NEW_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "Could not retrieve a valid Alpine digest: '$NEW_DIGEST'" >&2
+            exit 1
+          fi
+
+          echo "Current Alpine digest: $NEW_DIGEST"
+          echo "Stored Alpine digest: $STORED_DIGEST"
+          echo "digest=$NEW_DIGEST" >> "$GITHUB_OUTPUT"
+
+          if [ "$NEW_DIGEST" != "$STORED_DIGEST" ]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            echo "update_reason=Alpine Linux base image updated" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            echo "update_reason=No Alpine updates detected" >> "$GITHUB_OUTPUT"
+          fi
+
   # SonarQube Analysis Job
   sonarqube:
     name: SonarQube Analysis
@@ -127,7 +170,7 @@ jobs:
     if: >
       (github.event_name == 'push' || github.event_name == 'pull_request') ||
       (github.event_name == 'schedule' && needs.check-base-image.outputs.should_build == 'true')
-    # needs: [check-base-image]
+    needs: [check-base-image]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -163,7 +206,7 @@ jobs:
           fi
 
       - name: SonarQube Scan
-        uses: SonarSource/sonarqube-scan-action@59202af334b4ba7b5db01b701b8e79f8b3bef0f4 # v8.5.0
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_HOST_URL: https://sonarcloud.io   # Change to self-hosted URL if needed
@@ -172,7 +215,8 @@ jobs:
           args: ${{ steps.sonar-args.outputs.args }}
 
   build:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && (github.event_name != 'schedule' || needs.check-base-image.outputs.should_build == 'true')
+    needs: [check-base-image]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -195,7 +239,7 @@ jobs:
     steps:
       - name: Print the Purpose of Run
         env:
-          TAGS: ${{ inputs.tags }}
+          TAGS: ${{ inputs.tags || needs.check-base-image.outputs.update_reason }}
         run: |
           echo "Purpose of Run: $TAGS"
       
@@ -324,12 +368,13 @@ jobs:
           retention-days: 1
 
   merge:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && (github.event_name != 'schedule' || needs.check-base-image.outputs.should_build == 'true')
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
     needs:
+      - check-base-image
       - build
     steps:
       - name: Checkout
@@ -411,3 +456,25 @@ jobs:
           echo "GHCR images:"
           docker buildx imagetools inspect ${{ env.GHCR_IMAGE }}:latest || echo "No GHCR manifest found"
           docker buildx imagetools inspect ${{ env.GHCR_IMAGE }}:${{ env.ZEROTIERONE_VERSION }} || echo "No GHCR manifest found"
+
+  # Store the new Alpine digest only after the images were published
+  update-digest:
+    runs-on: ubuntu-latest
+    needs: [check-base-image, merge]
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.update_digest)
+    permissions: {}
+    steps:
+      - name: Update stored Alpine digest
+        env:
+          GH_TOKEN: ${{ secrets.REPO_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          CURRENT_DIGEST: ${{ vars.ALPINE_DIGEST }}
+          NEW_DIGEST: ${{ needs.check-base-image.outputs.alpine_digest }}
+        run: |
+          if [ "$NEW_DIGEST" = "$CURRENT_DIGEST" ]; then
+            echo "ALPINE_DIGEST unchanged."
+            exit 0
+          fi
+          gh api --method PATCH "/repos/$REPOSITORY/actions/variables/ALPINE_DIGEST" \
+            -f name=ALPINE_DIGEST -f value="$NEW_DIGEST"
+          echo "ALPINE_DIGEST updated: $CURRENT_DIGEST -> $NEW_DIGEST"
