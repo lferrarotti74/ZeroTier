@@ -1,57 +1,28 @@
 #!/bin/sh
 
+ZT_HOME=/var/lib/zerotier-one
 DEFAULT_PRIMARY_PORT=9993
-NETWORKS="${ZEROTIER_JOIN_NETWORKS}"
 
-if [ -z "$ZT_PRIMARY_PORT" ]; then
-    PORT="${DEFAULT_PRIMARY_PORT}"
-else
-    PORT="${ZT_PRIMARY_PORT}"
+# The port ZeroTier is using; written by the entrypoint and the daemon
+PORT=$(sudo cat "$ZT_HOME/zerotier-one.port" 2>/dev/null)
+PORT=${PORT:-${ZT_PRIMARY_PORT:-$DEFAULT_PRIMARY_PORT}}
+
+# The local API must answer
+if ! curl -s -o /dev/null --fail \
+    -H "X-ZT1-Auth: $(sudo cat "$ZT_HOME/authtoken.secret")" \
+    "http://localhost:$PORT/status"; then
+    echo "ZeroTier API does not answer on port $PORT"
+    exit 1
 fi
 
-# Check ZeroTier daemon status (common to both branches)
-curl -s -o /dev/null --fail \
-    -H "X-ZT1-Auth: $(sudo cat /var/lib/zerotier-one/authtoken.secret)" \
-    http://localhost:$PORT/status
-curlcode=$?
-
-# On curl failure, print the status response for diagnostics
-if [ $curlcode -ne 0 ]; then
-    curl -s \
-        -H "X-ZT1-Auth: $(sudo cat /var/lib/zerotier-one/authtoken.secret)" \
-        http://localhost:$PORT/status
-fi
-
-if [ -z "$NETWORKS" ]; then
-
-    # No networks configured, just check the daemon is reachable
-    if [ $curlcode -eq 0 ]; then
-        exit 0  # Service is running, healthcheck passes
-    else
-        exit 1  # Daemon unreachable
+# Every network configured at startup must be OK
+result=0
+for network in $(sudo cat "$ZT_HOME/healthcheck.networks" 2>/dev/null); do
+    status=$(sudo zerotier-cli get "$network" status 2>&1)
+    if [ "$status" != "OK" ]; then
+        echo "Network $network: $status"
+        result=1
     fi
+done
 
-else
-
-    # Check each joined network status, guard against checkhealth.sh not yet written
-    if [ -f /var/lib/zerotier-one/checkhealth.sh ]; then
-        /bin/sh /var/lib/zerotier-one/checkhealth.sh
-        checkhealthcode=$?
-    else
-        checkhealthcode=0
-    fi
-
-    # On network check failure, print per-network status for diagnostics
-    if [ $checkhealthcode -ne 0 ]; then
-        for network in $NETWORKS; do
-            sudo zerotier-cli get "$network" status
-        done
-    fi
-
-    if [ $curlcode -eq 0 ] && [ $checkhealthcode -eq 0 ]; then
-        exit 0  # Service is running and all networks are OK
-    else
-        exit 1  # Daemon unreachable or one or more networks not OK
-    fi
-
-fi
+exit $result

@@ -23,8 +23,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Documentation of all environment variables and known limitations
 - Daily rebuild when the Alpine base image changes
 - Images for 386, arm/v6, riscv64, ppc64le and s390x
+- Container tests for the entrypoint and health check (`tests/run.sh`)
 
 ### Changed
+- Invalid variable values now stop the container instead of being written to `local.conf`
+- The container exits when the ZeroTier daemon exits, so restart policies apply
+- Networks passed as arguments are included in the health check
+- `ZT_TCP_FALLBACK_RELAY` and `ZT_FORCE_TCP_RELAY` replace values already in `local.conf`
 - Updated project documentation to follow community standards
 - Migrated from LibHdHomerun to ZeroTier One
 - Documentation-only changes no longer build the image
@@ -34,12 +39,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 
 ### Fixed
+- A bad planet download no longer replaces the existing planet file
+- An invalid value can no longer empty `local.conf`
+- `ZEROTIER_API_SECRET` no longer makes `zerotier-cli` return `401`
+- Several networks are joined and health checked correctly
+- `docker stop` lets ZeroTier shut down cleanly
 - CLI examples now use `sudo`; without it `zerotier-cli` fails in the container
 - Docker Compose example now uses `ZEROTIER_JOIN_NETWORKS`
 - Project documents no longer refer to LibHdHomerun
 - Licensing statements distinguish the MIT packaging from ZeroTier One (BSL 1.1)
 
 ### Security
+- Network IDs are validated; a crafted value could previously run commands as root
 
 ## [v2025.01.21] - 2025-01-21
 

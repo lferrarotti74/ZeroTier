@@ -141,23 +141,23 @@ sudo zerotier-cli listnetworks
 
 ## Configuration
 
-All variables are optional.
+All variables are optional. An invalid value stops the container with an error before anything is changed.
 
 ### Joining Networks and Node Identity
 
 | Variable | Description |
 |----------|-------------|
-| `ZEROTIER_JOIN_NETWORKS` | Space-separated network IDs to join at startup. |
+| `ZEROTIER_JOIN_NETWORKS` | Space-separated network IDs (16 hexadecimal characters) to join at startup. |
 | `ZEROTIER_API_SECRET` | Written to `authtoken.secret`, the local API token. |
 | `ZEROTIER_IDENTITY_PUBLIC` | Written to `identity.public`. Set together with the secret part. |
 | `ZEROTIER_IDENTITY_SECRET` | Written to `identity.secret`. Set together with the public part. |
 
 The three secret and identity variables overwrite the files on every start. Values passed as environment variables are visible in `docker inspect`.
 
-A single network ID can also be passed as the container argument:
+Network IDs can also be passed as container arguments:
 
 ```bash
-docker run -d ... lferrarotti74/zerotier:latest <network-id>
+docker run -d ... lferrarotti74/zerotier:latest <network-id> [<network-id>...]
 ```
 
 ### `local.conf` Settings
@@ -183,21 +183,22 @@ The entrypoint writes these to [`local.conf`](https://docs.zerotier.com/config/#
 | `ZT_BIND` | comma-separated IPs | Bind only these addresses instead of all interfaces. |
 | `ZT_ALLOW_MANAGEMENT_FROM` | comma-separated CIDRs | Networks allowed to reach the local management API. |
 | `ZT_INTERFACE_PREFIX_BLACKLIST` | comma-separated prefixes | Interfaces ZeroTier must not use, e.g. `docker,veth`. |
-| `ZT_TCP_FALLBACK_RELAY` | `ip/port` | Custom TCP fallback relay. Does not replace a value already in `local.conf`. |
-| `ZT_FORCE_TCP_RELAY` | `true` / `false` | Force traffic through the TCP relay. Does not replace a value already in `local.conf`. |
+| `ZT_TCP_FALLBACK_RELAY` | `ip/port` | Custom TCP fallback relay. |
+| `ZT_FORCE_TCP_RELAY` | `true` / `false` | Force traffic through the TCP relay. |
 | `ZT_MULTICORE_ENABLED` | `true` / `false` | Multi-core packet processing, see [below](#multithreading-multi-core-packet-processing). |
 | `ZT_MULTI_PATH_MODE` | number | Writes `multipathMode`. **No effect:** ZeroTier 1.14.2 does not read this setting. |
 
 `local.conf` persists in the data volume:
 - Removing a variable does not remove its setting.
-- To change a value marked above as generation-only or not replaced, or to drop a setting, start once with `ZT_OVERRIDE_LOCAL_CONF=true`.
+- To change a generation-only value, or to drop a setting, start once with `ZT_OVERRIDE_LOCAL_CONF=true`.
+- If the stored `local.conf` is not valid JSON, the container stops instead of overwriting it.
 
 ### Other Settings
 
 | Variable | Description |
 |----------|-------------|
-| `ZT_PLANET_URL_FILE` | URL of a custom `planet` file, e.g. from a private controller. Downloaded on every start with up to 4 attempts. If it fails or the file is under 100 bytes, the existing file is kept. |
-| `ZT_DEVICEMAP` | Interface name for the joined network (up to 15 characters). Works with **one** network only. |
+| `ZT_PLANET_URL_FILE` | URL of a custom `planet` file, e.g. from a private controller. Downloaded on every start with up to 4 attempts. If none returns a well-formed planet file, the existing file is kept. The signature is not verified, so use an `https` URL you trust. |
+| `ZT_DEVICEMAP` | Interface name for the joined network (up to 15 characters). Applied only when exactly one network is listed, otherwise ignored with a warning. |
 
 ### Multithreading (Multi-core Packet Processing)
 
@@ -212,16 +213,13 @@ With `ZT_MULTICORE_ENABLED=true` the entrypoint also:
 
 See the [official multithreading documentation](https://docs.zerotier.com/multithreading/).
 
-## Health Check
+## Health Check and Lifecycle
 
-The image checks every 60 seconds that the local API answers. With `ZEROTIER_JOIN_NETWORKS` set, the joined network must also report `OK`, so the container stays unhealthy until the node is authorized.
+The image checks every 60 seconds that the local API answers and that every network given at startup reports `OK`, so the container stays unhealthy until the node is authorized. Networks joined later with `zerotier-cli join` are not checked.
 
-## Known Limitations
+The container stops when ZeroTier stops, so use a restart policy such as `--restart unless-stopped`.
 
-- **Several networks in `ZEROTIER_JOIN_NETWORKS`:** they are joined, but the health check always reports the container as unhealthy.
-- **Several network IDs as container arguments:** none of them is joined. Use `ZEROTIER_JOIN_NETWORKS`.
-- **Network IDs as arguments** are not covered by the health check.
-- **`ZT_DEVICEMAP`** writes an unusable mapping when more than one network is listed.
+Removing a network from `ZEROTIER_JOIN_NETWORKS` does not leave it, because the data volume keeps it. Leave it with `sudo zerotier-cli leave <network-id>`. The device map also persists in the volume.
 
 ## Network Requirements
 

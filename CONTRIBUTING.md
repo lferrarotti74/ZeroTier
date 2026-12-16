@@ -86,6 +86,11 @@ This project and everyone participating in it is governed by our [Code of Conduc
    docker rm -f zerotier-test
    ```
 
+4. **Run the script tests** (Docker and `/dev/net/tun` required; no ZeroTier account or network needed):
+   ```bash
+   tests/run.sh
+   ```
+
 If you add or change an environment variable, update both `README.md` and `DOCKERHUB.md`.
 
 ## Development Guidelines
