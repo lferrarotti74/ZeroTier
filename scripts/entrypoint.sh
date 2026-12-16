@@ -1,43 +1,8 @@
 #!/bin/sh
 
-grepzt() {
-  [ -f /var/lib/zerotier-one/zerotier-one.pid -a -n "$(cat /var/lib/zerotier-one/zerotier-one.pid 2>/dev/null)" -a -d "/proc/$(cat /var/lib/zerotier-one/zerotier-one.pid 2>/dev/null)" ]
-  return $?
-}
-
-mkztfile() {
-  file=$1
-  mode=$2
-  content=$3
-
-  sudo mkdir -p /var/lib/zerotier-one
-  echo "$content" | sudo tee "/var/lib/zerotier-one/$file" > /dev/null
-  sudo chmod "$mode" "/var/lib/zerotier-one/$file"
-  return 0
-}
-
-if [ "x$ZEROTIER_API_SECRET" != "x" ]
-then
-  mkztfile authtoken.secret 0600 "$ZEROTIER_API_SECRET"
-fi
-
-if [ "x$ZEROTIER_IDENTITY_PUBLIC" != "x" ]
-then
-  mkztfile identity.public 0644 "$ZEROTIER_IDENTITY_PUBLIC"
-fi
-
-if [ "x$ZEROTIER_IDENTITY_SECRET" != "x" ]
-then
-  mkztfile identity.secret 0600 "$ZEROTIER_IDENTITY_SECRET"
-fi
-
-mkztfile zerotier-one.port 0600 "9993"
-
-killzerotier() {
-  sudo kill "$(cat /var/lib/zerotier-one/zerotier-one.pid 2>/dev/null)"
-  exit 0
-  return 0
-}
+ZT_HOME=/var/lib/zerotier-one
+DEFAULT_PRIMARY_PORT=9993
+DAEMON_JOB=""
 
 log_header() {
   printf "\r=>"
@@ -57,65 +22,298 @@ log() {
 log_params() {
   title=$1
   shift
-  log "$title" "[$@]"
-  return 0
-}
-
-log_detail() {
-  echo "$(log_detail_header)" "$@"
+  log "$title" "[$*]"
   return 0
 }
 
 log_detail_params() {
   title=$1
   shift
-  log_detail "$title" "[$@]"
+  echo "$(log_detail_header)" "$title" "[$*]"
   return 0
 }
 
-trap killzerotier INT TERM
+die() {
+  log "ERROR: $*" >&2
+  exit 1
+}
 
-log "Configuring networks to join"
-sudo mkdir -p /var/lib/zerotier-one/networks.d
+# ---------------------------------------------------------------------------
+# Validation. Everything is checked before anything is written, so that a typo
+# stops the container instead of damaging the stored configuration.
+# ---------------------------------------------------------------------------
 
-if [ "x$@" != "x" ]
-then
-  log_params "Joining networks from command line:" "$@"
-  for i in "$@"
-  do
+# Whole-value regex match; values containing line breaks never match
+matches() {
+  value=$1
+  pattern=$2
+  [ "$(printf '%s' "$value" | wc -l)" -eq 0 ] && printf '%s' "$value" | grep -qE "^($pattern)\$"
+  return $?
+}
+
+check_bool() {
+  name=$1
+  value=$2
+  [ -z "$value" ] || matches "$value" 'true|false' || die "$name must be 'true' or 'false', got '$value'"
+  return 0
+}
+
+check_number() {
+  name=$1
+  value=$2
+  min=$3
+  max=$4
+  [ -z "$value" ] && return 0
+  matches "$value" '0|[1-9][0-9]{0,4}' && [ "$value" -ge "$min" ] && [ "$value" -le "$max" ] ||
+    die "$name must be a number from $min to $max, got '$value'"
+  return 0
+}
+
+check_bool ZT_PORT_MAPPING_ENABLED "$ZT_PORT_MAPPING_ENABLED"
+check_bool ZT_ALLOW_TCP_FALLBACK_RELAY "$ZT_ALLOW_TCP_FALLBACK_RELAY"
+check_bool ZT_ALLOW_SECONDARY_PORT "$ZT_ALLOW_SECONDARY_PORT"
+check_bool ZT_FORCE_TCP_RELAY "$ZT_FORCE_TCP_RELAY"
+check_bool ZT_MULTICORE_ENABLED "$ZT_MULTICORE_ENABLED"
+check_number ZT_PRIMARY_PORT "$ZT_PRIMARY_PORT" 1 65535
+check_number ZT_SECONDARY_PORT "$ZT_SECONDARY_PORT" 0 65535
+check_number ZT_TERTIARY_PORT "$ZT_TERTIARY_PORT" 0 65535
+check_number ZT_MULTI_PATH_MODE "$ZT_MULTI_PATH_MODE" 0 99
+
+if [ -n "$ZT_TCP_FALLBACK_RELAY" ]; then
+  matches "$ZT_TCP_FALLBACK_RELAY" '[0-9a-fA-F.:]+/[0-9]{1,5}' ||
+    die "ZT_TCP_FALLBACK_RELAY must look like ip/port, got '$ZT_TCP_FALLBACK_RELAY'"
+fi
+
+if [ -n "$ZT_DEVICEMAP" ]; then
+  matches "$ZT_DEVICEMAP" '[A-Za-z0-9_.-]{1,15}' ||
+    die "ZT_DEVICEMAP must be an interface name of up to 15 characters, got '$ZT_DEVICEMAP'"
+fi
+
+# Networks from the command line and the environment, without duplicates
+set -f
+NETWORKS=""
+NETWORK_COUNT=0
+for i in "$@" $ZEROTIER_JOIN_NETWORKS; do
+  matches "$i" '[0-9a-fA-F]{16}' || die "Network ID must be 16 hexadecimal characters, got '$i'"
+  case " $NETWORKS " in
+    *" $i "*) ;;
+    *)
+      NETWORKS="${NETWORKS:+$NETWORKS }$i"
+      NETWORK_COUNT=$((NETWORK_COUNT + 1))
+      ;;
+  esac
+done
+set +f
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+mkztfile() {
+  file=$1
+  mode=$2
+  content=$3
+
+  # No trailing newline: zerotier-cli sends the token file exactly as stored.
+  # umask keeps the file private until its final mode is set.
+  printf '%s' "$content" | sudo sh -c 'umask 077; cat > "$1"' sh "$ZT_HOME/$file"
+  sudo chmod "$mode" "$ZT_HOME/$file"
+  return 0
+}
+
+# Comma-separated list to a JSON array, ignoring blanks around the entries
+json_list() {
+  jq -cn --arg list "$1" '$list | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0))'
+  return $?
+}
+
+# Add one entry to the settings that are about to be merged into local.conf
+add_setting() {
+  key=$1
+  value=$2
+  PATCH=$(printf '%s' "$PATCH" | jq -c --arg key "$key" --argjson value "$value" '.[$key] = $value') ||
+    die "Cannot set $key in local.conf"
+  return 0
+}
+
+# Walk the binary layout of a ZeroTier planet (see node/World.hpp): type, id,
+# timestamp, signing key, signature, then the roots and their endpoints.
+# This rejects error pages and truncated downloads; it does not verify who
+# signed the file.
+valid_planet() {
+  od -An -v -tu1 "$1" | awk '
+    { for (i = 1; i <= NF; i++) b[n++] = $i }
+    END {
+      if (n < 179 || b[0] != 1) exit 1
+      p = 177
+      roots = b[p++]
+      if (roots < 1 || roots > 4) exit 1
+      for (r = 0; r < roots; r++) {
+        if (b[p + 5] != 0) exit 1
+        p += 70
+        key = b[p++]
+        if (key == 64) p += 64
+        else if (key != 0) exit 1
+        if (p >= n) exit 1
+        endpoints = b[p++]
+        if (endpoints > 32) exit 1
+        for (e = 0; e < endpoints; e++) {
+          type = b[p]
+          if (type == 4) p += 7
+          else if (type == 6) p += 19
+          else if (type == 0) p += 1
+          else exit 1
+        }
+        if (p > n) exit 1
+      }
+    }'
+  return $?
+}
+
+# True while the process exists and has not already exited
+running() {
+  [ -d "/proc/$1" ] && ! grep -qs '^State:.*Z' "/proc/$1/status"
+  return $?
+}
+
+terminate() {
+  trap '' INT TERM
+  if [ -n "$DAEMON_JOB" ]; then
+    log "Stopping ZeroTier"
+    pid=$(sudo cat "$ZT_HOME/zerotier-one.pid" 2>/dev/null)
+    sudo kill -TERM "${pid:-$(pidof zerotier-one)}" 2>/dev/null
+    wait "$DAEMON_JOB"
+  fi
+  exit 0
+}
+
+trap terminate INT TERM
+
+sudo mkdir -p "$ZT_HOME/networks.d"
+
+# ---------------------------------------------------------------------------
+# local.conf: built completely in a temporary file, then written in one step
+# ---------------------------------------------------------------------------
+
+CONF=$(mktemp) || die "Cannot create a temporary file"
+
+if [ "$ZT_OVERRIDE_LOCAL_CONF" = 'true' ] || ! sudo test -s "$ZT_HOME/local.conf"; then
+  jq -n \
+    --argjson primaryPort "${ZT_PRIMARY_PORT:-$DEFAULT_PRIMARY_PORT}" \
+    --argjson portMappingEnabled "${ZT_PORT_MAPPING_ENABLED:-true}" \
+    --argjson allowTcpFallbackRelay "${ZT_ALLOW_TCP_FALLBACK_RELAY:-true}" \
+    '{settings: {primaryPort: $primaryPort, portMappingEnabled: $portMappingEnabled,
+      softwareUpdate: "disable", allowTcpFallbackRelay: $allowTcpFallbackRelay}}' > "$CONF" ||
+    die "Cannot generate local.conf"
+else
+  sudo cat "$ZT_HOME/local.conf" > "$CONF"
+  jq -e 'type == "object"' "$CONF" > /dev/null 2>&1 ||
+    die "$ZT_HOME/local.conf is not valid JSON. Fix it, or set ZT_OVERRIDE_LOCAL_CONF=true to regenerate it"
+fi
+
+PATCH='{}'
+
+if [ -n "$ZT_INTERFACE_PREFIX_BLACKLIST" ]; then
+  log_params "Interfaces to blacklist:" "$ZT_INTERFACE_PREFIX_BLACKLIST"
+  add_setting interfacePrefixBlacklist "$(json_list "$ZT_INTERFACE_PREFIX_BLACKLIST")"
+fi
+
+if [ -n "$ZT_ALLOW_MANAGEMENT_FROM" ]; then
+  log_params "Management networks:" "$ZT_ALLOW_MANAGEMENT_FROM"
+  add_setting allowManagementFrom "$(json_list "$ZT_ALLOW_MANAGEMENT_FROM")"
+fi
+
+if [ -n "$ZT_BIND" ]; then
+  log_params "IPs to bind instead of all interfaces:" "$ZT_BIND"
+  add_setting bind "$(json_list "$ZT_BIND")"
+fi
+
+if [ -n "$ZT_TCP_FALLBACK_RELAY" ]; then
+  log_params "TCP fallback relay:" "$ZT_TCP_FALLBACK_RELAY"
+  add_setting tcpFallbackRelay "\"$ZT_TCP_FALLBACK_RELAY\""
+fi
+
+if [ -n "$ZT_FORCE_TCP_RELAY" ]; then
+  log_params "Force TCP relay:" "$ZT_FORCE_TCP_RELAY"
+  add_setting forceTcpRelay "$ZT_FORCE_TCP_RELAY"
+fi
+
+if [ -n "$ZT_SECONDARY_PORT" ]; then
+  log_params "Secondary port:" "$ZT_SECONDARY_PORT"
+  add_setting secondaryPort "$ZT_SECONDARY_PORT"
+fi
+
+if [ -n "$ZT_TERTIARY_PORT" ]; then
+  log_params "Tertiary port:" "$ZT_TERTIARY_PORT"
+  add_setting tertiaryPort "$ZT_TERTIARY_PORT"
+fi
+
+if [ -n "$ZT_ALLOW_SECONDARY_PORT" ]; then
+  log_params "Allow secondary port:" "$ZT_ALLOW_SECONDARY_PORT"
+  add_setting allowSecondaryPort "$ZT_ALLOW_SECONDARY_PORT"
+fi
+
+if [ -n "$ZT_MULTI_PATH_MODE" ]; then
+  log_params "Multipath mode (not read by this ZeroTier version):" "$ZT_MULTI_PATH_MODE"
+  add_setting multipathMode "$ZT_MULTI_PATH_MODE"
+fi
+
+if [ -n "$ZT_MULTICORE_ENABLED" ]; then
+  log_params "Multicore (multithreading) support is provided:" "$ZT_MULTICORE_ENABLED"
+  add_setting multicoreEnabled "$ZT_MULTICORE_ENABLED"
+  if [ "$ZT_MULTICORE_ENABLED" = "true" ]; then
+    # Only concurrency is derived here; cpuPinningEnabled is always forced to
+    # false since pinning is experimental and easily counterproductive under
+    # Docker's --cpuset-cpus/--cpus limits.
+    CPUS=$(nproc)
+    CONCURRENCY=$((CPUS / 2))
+    if [ "$CONCURRENCY" -lt 1 ]; then
+      CONCURRENCY=1
+    fi
+    log_params "Auto-calculated concurrency (half of $CPUS CPUs):" "$CONCURRENCY"
+    add_setting concurrency "$CONCURRENCY"
+    add_setting cpuPinningEnabled false
+  fi
+fi
+
+NEWCONF=$(jq --argjson patch "$PATCH" '.settings += $patch' "$CONF") || die "Cannot update local.conf"
+printf '%s\n' "$NEWCONF" | sudo tee "$ZT_HOME/local.conf" > /dev/null || die "Cannot write local.conf"
+rm -f -- "$CONF"
+
+# The port ZeroTier will really use, which may come from a stored local.conf
+PORT=$(printf '%s' "$NEWCONF" | jq -r ".settings.primaryPort // $DEFAULT_PRIMARY_PORT")
+if [ -n "$ZT_PRIMARY_PORT" ] && [ "$PORT" != "$ZT_PRIMARY_PORT" ]; then
+  log "WARNING: ZT_PRIMARY_PORT=$ZT_PRIMARY_PORT is ignored, local.conf says $PORT. Set ZT_OVERRIDE_LOCAL_CONF=true to apply it"
+fi
+
+# ---------------------------------------------------------------------------
+# Identity, networks, planet and device map
+# ---------------------------------------------------------------------------
+
+[ -z "$ZEROTIER_API_SECRET" ] || mkztfile authtoken.secret 0600 "$(printf '%s' "$ZEROTIER_API_SECRET" | tr -d '\r\n')"
+[ -z "$ZEROTIER_IDENTITY_PUBLIC" ] || mkztfile identity.public 0644 "$ZEROTIER_IDENTITY_PUBLIC"
+[ -z "$ZEROTIER_IDENTITY_SECRET" ] || mkztfile identity.secret 0600 "$ZEROTIER_IDENTITY_SECRET"
+
+mkztfile zerotier-one.port 0600 "$PORT"
+
+# Older images generated a script here
+sudo rm -f -- "$ZT_HOME/checkhealth.sh" "$ZT_HOME/zerotier-one.pid"
+
+if [ -n "$NETWORKS" ]; then
+  log_params "Joining networks:" "$NETWORKS"
+  for i in $NETWORKS; do
     log_detail_params "Configuring join:" "$i"
-    sudo touch "/var/lib/zerotier-one/networks.d/${i}.conf"
+    sudo touch "$ZT_HOME/networks.d/${i}.conf"
   done
+  # Read by healthcheck.sh
+  printf '%s\n' $NETWORKS | sudo tee "$ZT_HOME/healthcheck.networks" > /dev/null
+else
+  sudo rm -f -- "$ZT_HOME/healthcheck.networks"
 fi
 
-if [ "x$ZEROTIER_JOIN_NETWORKS" != "x" ]
-then
-  log_params "Joining networks from environment:" "$ZEROTIER_JOIN_NETWORKS"
-  for i in $ZEROTIER_JOIN_NETWORKS
-  do
-    log_detail_params "Configuring join:" "$i"
-    sudo touch "/var/lib/zerotier-one/networks.d/${i}.conf"
-  done
-fi
-
-DEFAULT_PRIMARY_PORT=9993
-DEFAULT_PORT_MAPPING_ENABLED=true
-DEFAULT_ALLOW_TCP_FALLBACK_RELAY=true
-
-if [ "$ZT_OVERRIDE_LOCAL_CONF" = 'true' ] || [ ! -f "/var/lib/zerotier-one/local.conf" ]; then
-  echo "{
-    \"settings\": {
-        \"primaryPort\": ${ZT_PRIMARY_PORT:-$DEFAULT_PRIMARY_PORT},
-        \"portMappingEnabled\": ${ZT_PORT_MAPPING_ENABLED:-$DEFAULT_PORT_MAPPING_ENABLED},
-        \"softwareUpdate\": \"disable\",
-        \"allowTcpFallbackRelay\": ${ZT_ALLOW_TCP_FALLBACK_RELAY:-$DEFAULT_ALLOW_TCP_FALLBACK_RELAY}
-    }
-  }" | sudo tee /var/lib/zerotier-one/local.conf > /dev/null
-fi
-
-if [ "x$ZT_PLANET_URL_FILE" != "x" ]; then
+if [ -n "$ZT_PLANET_URL_FILE" ]; then
   log_params "Downloading Custom Planet File from Controller URL:" "$ZT_PLANET_URL_FILE"
-  tmpfile=$(sudo mktemp)
+  tmpfile=$(mktemp) || die "Cannot create a temporary file"
   attempt=1
   max_attempts=4
   success=false
@@ -143,198 +341,61 @@ if [ "x$ZT_PLANET_URL_FILE" != "x" ]; then
   fi
 
   while [ "$attempt" -le "$max_attempts" ]; do
-    if sudo curl -sL -f $resolve_opts --max-time 30 "$ZT_PLANET_URL_FILE" -o "$tmpfile" && [ -s "$tmpfile" ]; then
+    # Background and wait, so that a stop request is handled immediately
+    curl -sL -f $resolve_opts --max-time 30 "$ZT_PLANET_URL_FILE" -o "$tmpfile" &
+    if wait $! && valid_planet "$tmpfile"; then
       success=true
       break
     fi
-    log_params "Planet file download attempt failed, retrying:" "attempt $attempt/$max_attempts"
+    log_params "Planet file download failed or is not a planet file:" "attempt $attempt/$max_attempts"
     attempt=$((attempt + 1))
-    sleep 20
+    if [ "$attempt" -le "$max_attempts" ]; then
+      sleep 20 &
+      wait $!
+    fi
   done
+
   if [ "$success" = "true" ]; then
-    # tmpfile is root-owned (created via sudo mktemp); make it readable so the
-    # unprivileged shell's redirect below can open it for the sanity check
-    sudo chmod 0644 "$tmpfile"
-    # Basic sanity check: a valid ZeroTier planet file should be at least a few hundred bytes
-    # (real planet files are typically 100+ bytes; reject anything suspiciously small,
-    # which usually indicates an HTML error page or empty/truncated response)
-    filesize=$(wc -c < "$tmpfile")
-    if [ "$filesize" -ge 100 ]; then
-      sudo cp "$tmpfile" /var/lib/zerotier-one/planet
-      sudo chmod 0644 /var/lib/zerotier-one/planet
-      sudo chown zerotier:zerotier /var/lib/zerotier-one/planet 2>/dev/null || true
-      log_params "Planet file updated successfully, size:" "$filesize bytes"
-    else
-      log_params "WARNING: Downloaded planet file looks invalid (too small), keeping existing file. Size:" "$filesize bytes"
-    fi
+    sudo cp "$tmpfile" "$ZT_HOME/planet"
+    sudo chmod 0644 "$ZT_HOME/planet"
+    sudo chown zerotier:zerotier "$ZT_HOME/planet" 2>/dev/null || true
+    log_params "Planet file updated successfully, size:" "$(wc -c < "$tmpfile") bytes"
   else
-    log_params "WARNING: Planet file download failed after retries, keeping existing file. Attempts:" "$max_attempts"
+    log_params "WARNING: No valid planet file received, keeping existing file. Attempts:" "$max_attempts"
   fi
-  sudo rm -f -- "$tmpfile"
+  rm -f -- "$tmpfile"
 fi
 
-if [ "x$@" != "x" ] && [ "x$ZT_DEVICEMAP" != "x" ]; then
-  log_params "Special Device Mapping was selected for joining Network from command line:" "$@"
-  echo $@="$ZT_DEVICEMAP" | sudo tee /var/lib/zerotier-one/devicemap > /dev/null
-fi
-
-if [ "x$ZEROTIER_JOIN_NETWORKS" != "x" ] && [ "x$ZT_DEVICEMAP" != "x" ]; then
-  log_params "Special Device Mapping was selected for joining Network from environment:" "$ZEROTIER_JOIN_NETWORKS"
-  echo "$ZEROTIER_JOIN_NETWORKS"="$ZT_DEVICEMAP" | sudo tee /var/lib/zerotier-one/devicemap > /dev/null
-fi
-
-if [ "x$ZT_INTERFACE_PREFIX_BLACKLIST" != "x" ]; then
-  log_params "Special list of Interfaces that need to be blacklisted is provided:" "$ZT_INTERFACE_PREFIX_BLACKLIST"
-  tmpfile=$(mktemp)
-  INTERFACEPREFIXBLACKLIST=$(echo "$ZT_INTERFACE_PREFIX_BLACKLIST" | jq -R 'split(",")');
-  echo $INTERFACEPREFIXBLACKLIST
-  sudo cp /var/lib/zerotier-one/local.conf "$tmpfile" &&
-  jq --argjson interfacePrefixBlacklist "$INTERFACEPREFIXBLACKLIST" '.settings += { interfacePrefixBlacklist: $interfacePrefixBlacklist }' "$tmpfile" | sudo tee /var/lib/zerotier-one/local.conf > /dev/null &&
-  sudo rm -f -- "$tmpfile"
-fi
-
-if [ "x$ZT_ALLOW_MANAGEMENT_FROM" != "x" ]; then
-  log_params "Special list of Management Networks is provided:" "$ZT_ALLOW_MANAGEMENT_FROM"
-  tmpfile=$(mktemp)
-  ALLOWMANAGEMENTFROM=$(echo "$ZT_ALLOW_MANAGEMENT_FROM" | jq -R 'split(",")');
-  sudo cp /var/lib/zerotier-one/local.conf "$tmpfile" &&
-  jq --argjson allowManagementFrom "$ALLOWMANAGEMENTFROM" '.settings += { allowManagementFrom: $allowManagementFrom }' "$tmpfile" | sudo tee /var/lib/zerotier-one/local.conf > /dev/null &&
-  sudo rm -f -- "$tmpfile"
-fi
-
-if [ "x$ZT_TCP_FALLBACK_RELAY" != "x" ]; then
-  log_params "Special value for TCP Fallback Relay is provided:" "$ZT_TCP_FALLBACK_RELAY"
-  tmpfile=$(mktemp)
-  TCPFALLBACKRELAY=$(echo "$ZT_TCP_FALLBACK_RELAY");
-  sudo cp /var/lib/zerotier-one/local.conf "$tmpfile" &&
-  jq --arg tcpFallbackRelay $TCPFALLBACKRELAY '.settings = { tcpFallbackRelay: $tcpFallbackRelay } + .settings' "$tmpfile" | sudo tee /var/lib/zerotier-one/local.conf > /dev/null &&
-  sudo rm -f -- "$tmpfile"
-fi
-
-if [ "x$ZT_FORCE_TCP_RELAY" != "x" ]; then
-  log_params "Special value for Force TCP Relay is provided:" "$ZT_FORCE_TCP_RELAY"
-  tmpfile=$(mktemp)
-  FORCETCPRELAY=$(echo "$ZT_FORCE_TCP_RELAY");
-  sudo cp /var/lib/zerotier-one/local.conf "$tmpfile" &&
-  jq --arg forceTcpRelay $FORCETCPRELAY '.settings = { forceTcpRelay: $forceTcpRelay } + .settings' "$tmpfile" | sudo tee /var/lib/zerotier-one/local.conf > /dev/null &&
-  sudo rm -f -- "$tmpfile"
-fi
-
-if [ "x$ZT_SECONDARY_PORT" != "x" ]; then
-  log_params "Special value for Secondary Port is provided:" "$ZT_SECONDARY_PORT"
-  tmpfile=$(mktemp)
-  SECONDARYPORT=$(echo "$ZT_SECONDARY_PORT");
-  sudo cp /var/lib/zerotier-one/local.conf "$tmpfile" &&
-  jq --argjson secondaryPort "$SECONDARYPORT" '.settings += { secondaryPort: $secondaryPort }' "$tmpfile" | sudo tee /var/lib/zerotier-one/local.conf > /dev/null &&
-  sudo rm -f -- "$tmpfile"
-fi
-
-if [ "x$ZT_TERTIARY_PORT" != "x" ]; then
-  log_params "Special value for Tertiary Port is provided:" "$ZT_TERTIARY_PORT"
-  tmpfile=$(mktemp)
-  TERTIARYPORT=$(echo "$ZT_TERTIARY_PORT");
-  sudo cp /var/lib/zerotier-one/local.conf "$tmpfile" &&
-  jq --argjson tertiaryPort "$TERTIARYPORT" '.settings += { tertiaryPort: $tertiaryPort }' "$tmpfile" | sudo tee /var/lib/zerotier-one/local.conf > /dev/null &&
-  sudo rm -f -- "$tmpfile"
-fi
-
-if [ "x$ZT_ALLOW_SECONDARY_PORT" != "x" ]; then
-  log_params "Special value for enable/disable Secondary Port is provided:" "$ZT_ALLOW_SECONDARY_PORT"
-  tmpfile=$(mktemp)
-  SECONDARY_PORT=$(echo "$ZT_ALLOW_SECONDARY_PORT");
-  sudo cp /var/lib/zerotier-one/local.conf "$tmpfile" &&
-  jq --argjson allowSecondaryPort "$SECONDARY_PORT" '.settings += { allowSecondaryPort: $allowSecondaryPort }' "$tmpfile" | sudo tee /var/lib/zerotier-one/local.conf > /dev/null &&
-  sudo rm -f -- "$tmpfile"
-fi
-
-if [ "x$ZT_BIND" != "x" ]; then
-  log_params "Special list of IPs to bind instead of all interfaces is provided:" "$ZT_BIND"
-  tmpfile=$(mktemp)
-  BINDIPLIST=$(echo "$ZT_BIND" | jq -R 'split(",")');
-  sudo cp /var/lib/zerotier-one/local.conf "$tmpfile" &&
-  jq --argjson bind "$BINDIPLIST" '.settings += { bind: $bind }' "$tmpfile" | sudo tee /var/lib/zerotier-one/local.conf > /dev/null &&
-  sudo rm -f -- "$tmpfile"
-fi
-
-if [ "x$ZT_MULTI_PATH_MODE" != "x" ]; then
-  log_params "Override mode for the multipathmode is provided:" "$ZT_MULTI_PATH_MODE"
-  tmpfile=$(mktemp)
-  MULTIPATHMODE=$(echo "$ZT_MULTI_PATH_MODE");
-  sudo cp /var/lib/zerotier-one/local.conf "$tmpfile" &&
-  jq --argjson multipathmode "$MULTIPATHMODE" '.settings += { multipathMode: $multipathmode }' "$tmpfile" | sudo tee /var/lib/zerotier-one/local.conf > /dev/null &&
-  sudo rm -f -- "$tmpfile"
-fi
-
-if [ "x$ZT_MULTICORE_ENABLED" != "x" ]; then
-  log_params "Multicore (multithreading) support is provided:" "$ZT_MULTICORE_ENABLED"
-  tmpfile=$(mktemp)
-  MULTICOREENABLED=$(echo "$ZT_MULTICORE_ENABLED");
-  if [ "$MULTICOREENABLED" = "true" ]; then
-    # Only concurrency is derived here; cpuPinningEnabled is always forced to
-    # false since pinning is experimental and easily counterproductive under
-    # Docker's --cpuset-cpus/--cpus limits.
-    PHYSICALCORES=$(nproc)
-    CONCURRENCY=$((PHYSICALCORES / 2))
-    if [ "$CONCURRENCY" -lt 1 ]; then
-      CONCURRENCY=1
-    fi
-    log_params "Auto-calculated concurrency (half of $PHYSICALCORES detected physical cores):" "$CONCURRENCY"
-    sudo cp /var/lib/zerotier-one/local.conf "$tmpfile" &&
-    jq --argjson multicoreEnabled "$MULTICOREENABLED" --argjson concurrency "$CONCURRENCY" --argjson cpuPinningEnabled false \
-      '.settings += { multicoreEnabled: $multicoreEnabled, concurrency: $concurrency, cpuPinningEnabled: $cpuPinningEnabled }' \
-      "$tmpfile" | sudo tee /var/lib/zerotier-one/local.conf > /dev/null &&
-    sudo rm -f -- "$tmpfile"
+if [ -n "$ZT_DEVICEMAP" ]; then
+  if [ "$NETWORK_COUNT" -eq 1 ]; then
+    log_params "Device name for the network:" "$NETWORKS=$ZT_DEVICEMAP"
+    echo "$NETWORKS=$ZT_DEVICEMAP" | sudo tee "$ZT_HOME/devicemap" > /dev/null
   else
-    sudo cp /var/lib/zerotier-one/local.conf "$tmpfile" &&
-    jq --argjson multicoreEnabled "$MULTICOREENABLED" '.settings += { multicoreEnabled: $multicoreEnabled }' "$tmpfile" | sudo tee /var/lib/zerotier-one/local.conf > /dev/null &&
-    sudo rm -f -- "$tmpfile"
+    log_params "WARNING: ZT_DEVICEMAP needs exactly one network, ignoring it. Networks listed:" "$NETWORK_COUNT"
   fi
 fi
 
-# Start ZeroTier and stream its output directly to Docker stdout/stderr (PID 1)
-sudo /usr/sbin/zerotier-one > /proc/1/fd/1 2>/proc/1/fd/2 &
+# ---------------------------------------------------------------------------
+# Run ZeroTier. The container lives exactly as long as the daemon does.
+# ---------------------------------------------------------------------------
 
-while ! grepzt
-do
+sudo /usr/sbin/zerotier-one &
+DAEMON_JOB=$!
+
+while running "$DAEMON_JOB" && ! nc -z localhost "$PORT"; do
+  sleep 0.2
+done
+
+if running "$DAEMON_JOB"; then
+  # The control port opens slightly before the daemon writes its PID file
   sleep 1
-done
-
-if [ "x$@" != "x" ]; then
-  sudo /bin/sh -c 'cat >/var/lib/zerotier-one/checkhealth.sh <<EOF
-#!/bin/sh
-for i in '$@'
-do
-  [ "\$(sudo zerotier-cli get '$i' status)" = "OK" ] || exit 1
-done
-EOF'
-  sudo chmod +x /var/lib/zerotier-one/checkhealth.sh
+  if running "$DAEMON_JOB"; then
+    log_params "zerotier-cli info:" "$(sudo zerotier-cli info)"
+  fi
 fi
 
-if [ "x$ZEROTIER_JOIN_NETWORKS" != "x" ]; then
-  sudo /bin/sh -c 'cat >/var/lib/zerotier-one/checkhealth.sh <<EOF
-#!/bin/sh
-for i in '$ZEROTIER_JOIN_NETWORKS'
-do
-  [ "\$(sudo zerotier-cli get '$i' status)" = "OK" ] || exit 1
-done
-EOF'
-  sudo chmod +x /var/lib/zerotier-one/checkhealth.sh
-fi
-
-if [ -z "$ZT_PRIMARY_PORT" ]; then
-  while ! nc -z localhost $DEFAULT_PRIMARY_PORT; do
-    sleep 0.1
-  done
-else
-  while ! nc -z localhost $ZT_PRIMARY_PORT; do
-    sleep 0.1
-  done
-fi
-
-log_params "zerotier-cli info:" "$(sudo zerotier-cli info)"
-
-log "Sleeping infinitely"
-while true
-do
-  sleep 1
-done
+wait "$DAEMON_JOB"
+code=$?
+log_params "ERROR: ZeroTier stopped unexpectedly, exit code:" "$code" >&2
+[ "$code" -ne 0 ] || code=1
+exit "$code"

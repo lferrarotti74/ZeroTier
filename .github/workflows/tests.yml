@@ -1,0 +1,27 @@
+name: Script tests
+
+# Runs tests/run.sh against the published image with the scripts from this branch.
+# No secrets needed, and no ZeroTier network is contacted.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/**'
+      - 'tests/**'
+      - '.github/workflows/tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Run container tests
+        run: tests/run.sh

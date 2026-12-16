@@ -35,6 +35,10 @@ on:
       - '**.md'
       - 'docs/**'
       - '.github/**/*.md'
+
+      # Tests are not part of the image
+      - 'tests/**'
+      - '.github/workflows/tests.yml'
       
       # License and legal files
       - 'LICENSE*'
@@ -106,7 +110,7 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          IGNORED='\.md$|^docs/|^(LICENSE|COPYING|COPYRIGHT)|^\.git(ignore|attributes)$|^\.github/(ISSUE_TEMPLATE|PULL_REQUEST_TEMPLATE)/|^\.github/(dependabot\.yml|CODEOWNERS)$|^\.(vscode|idea|circleci)/|^[^/]*(\.sw[po]|~|\.txt)$|^\.(npmignore|dockerignore|eslintignore|prettierignore|travis\.yml|gitlab-ci\.yml)$|^Jenkinsfile$'
+          IGNORED='\.md$|^docs/|^tests/|^\.github/workflows/tests\.yml$|^(LICENSE|COPYING|COPYRIGHT)|^\.git(ignore|attributes)$|^\.github/(ISSUE_TEMPLATE|PULL_REQUEST_TEMPLATE)/|^\.github/(dependabot\.yml|CODEOWNERS)$|^\.(vscode|idea|circleci)/|^[^/]*(\.sw[po]|~|\.txt)$|^\.(npmignore|dockerignore|eslintignore|prettierignore|travis\.yml|gitlab-ci\.yml)$|^Jenkinsfile$'
           DOCS_ONLY=false
           # If the file list cannot be read, run everything
           if FILES=$(gh api --paginate "/repos/$REPOSITORY/pulls/$PR_NUMBER/files" --jq '.[] | .filename, (.previous_filename // empty)') \
