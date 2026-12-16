@@ -27,18 +27,22 @@ Key features include:
 
 ## ⚠️ Important Licensing Information
 
-**Current Version**: This Docker image is based on **ZeroTier One v1.14.2**, which is available under the BSL (Business Source License) v1.1.
+This repository and the image it builds contain two differently licensed parts:
 
-**Future Considerations**: When upgrading to **ZeroTier One v1.16.0** and later versions, please note:
+| Part | License |
+|------|---------|
+| Docker packaging (Dockerfile, scripts, workflows, documentation) | MIT, see [LICENSE](LICENSE) |
+| ZeroTier One **v1.14.2**, compiled into the image | [Business Source License 1.1](https://github.com/zerotier/ZeroTierOne/blob/1.14.2/LICENSE.txt) |
+
+ZeroTier's license for v1.14.2 restricts some uses, including selling hosted ZeroTier services, embedding it in commercial products that are not open source, and certain government uses. Read it before using the image commercially.
+
+**When upgrading to ZeroTier One v1.16.0** and later versions, please note:
 - The ZeroTier controller functionality has additional **commercial use restrictions**
 - **Non-commercial use** remains free for businesses, academic institutions, and personal use
 - **Commercial use** of the controller (such as offering ZeroTier network management as a SaaS service) requires a commercial license
 - **Client/node functionality** remains freely available for all use cases
 
-For detailed licensing information, please refer to:
-- [ZeroTier Pricing Page](https://www.zerotier.com/pricing/)
-- [Original ZeroTier Repository](https://github.com/zerotier/ZeroTierOne)
-- [LICENSE](LICENSE) in this repository
+See also the [ZeroTier Pricing Page](https://www.zerotier.com/pricing/).
 
 ## Quick Start
 
@@ -55,15 +59,20 @@ docker pull lferrarotti74/zerotier:latest
 docker run -d --name zerotier-one --restart unless-stopped \
   --cap-add NET_ADMIN --cap-add SYS_ADMIN \
   --device /dev/net/tun \
+  -p 9993:9993/udp \
   -v /var/lib/zerotier-one:/var/lib/zerotier-one \
   lferrarotti74/zerotier:latest
 
 # Join a network
-docker exec zerotier-one zerotier-cli join <network-id>
+docker exec zerotier-one sudo zerotier-cli join <network-id>
 
 # Check status
-docker exec zerotier-one zerotier-cli status
+docker exec zerotier-one sudo zerotier-cli status
 ```
+
+> **Always use `sudo` with `zerotier-cli`.** The container runs as the unprivileged `zerotier` user, and without `sudo` the command fails with `missing port and zerotier-one.port not found`.
+
+Publishing UDP port 9993 is optional. It helps peers connect directly.
 
 ## Usage Examples
 
@@ -71,40 +80,33 @@ docker exec zerotier-one zerotier-cli status
 
 ```bash
 # List networks
-docker exec zerotier-one zerotier-cli listnetworks
-
-# Get network info
-docker exec zerotier-one zerotier-cli get <network-id>
+docker exec zerotier-one sudo zerotier-cli listnetworks
 
 # Leave a network
-docker exec zerotier-one zerotier-cli leave <network-id>
+docker exec zerotier-one sudo zerotier-cli leave <network-id>
 
 # Show peers
-docker exec zerotier-one zerotier-cli peers
+docker exec zerotier-one sudo zerotier-cli peers
+
+# Show node identity and version
+docker exec zerotier-one sudo zerotier-cli info
 ```
 
-### Network Management
+### Network Settings
 
 ```bash
-# Get node identity
-docker exec zerotier-one zerotier-cli info
+# Read a setting
+docker exec zerotier-one sudo zerotier-cli get <network-id> allowManaged
 
-# Show network configuration
-docker exec zerotier-one zerotier-cli get <network-id> allowManaged
-docker exec zerotier-one zerotier-cli get <network-id> allowGlobal
-docker exec zerotier-one zerotier-cli get <network-id> allowDefault
-
-# Set network configuration
-docker exec zerotier-one zerotier-cli set <network-id> allowManaged=1
+# Allow managed routes, global routes, or default route override
+docker exec zerotier-one sudo zerotier-cli set <network-id> allowManaged=1
+docker exec zerotier-one sudo zerotier-cli set <network-id> allowGlobal=1
+docker exec zerotier-one sudo zerotier-cli set <network-id> allowDefault=1
 ```
 
 ### Using with Docker Compose
 
-Create a `docker-compose.yml` file:
-
 ```yaml
-version: '3.8'
-
 services:
   zerotier:
     image: lferrarotti74/zerotier:latest
@@ -115,108 +117,118 @@ services:
       - SYS_ADMIN
     devices:
       - /dev/net/tun
+    ports:
+      - "9993:9993/udp"
     volumes:
       - zerotier-data:/var/lib/zerotier-one
     environment:
-      - ZEROTIER_NETWORK_IDS=<your-network-id>
-    networks:
-      - zerotier-net
+      - ZEROTIER_JOIN_NETWORKS=<your-network-id>
 
 volumes:
   zerotier-data:
-
-networks:
-  zerotier-net:
-    driver: bridge
 ```
 
-Run with:
-
 ```bash
-docker-compose up -d
+docker compose up -d
 ```
 
 ### Interactive Usage
 
-For multiple commands, you can run the container interactively:
-
 ```bash
-docker exec -it zerotier-one /bin/bash
+docker exec -it zerotier-one /bin/sh
+sudo zerotier-cli listnetworks
 ```
 
-Then inside the container:
+## Configuration
+
+All variables are optional.
+
+### Joining Networks and Node Identity
+
+| Variable | Description |
+|----------|-------------|
+| `ZEROTIER_JOIN_NETWORKS` | Space-separated network IDs to join at startup. |
+| `ZEROTIER_API_SECRET` | Written to `authtoken.secret`, the local API token. |
+| `ZEROTIER_IDENTITY_PUBLIC` | Written to `identity.public`. Set together with the secret part. |
+| `ZEROTIER_IDENTITY_SECRET` | Written to `identity.secret`. Set together with the public part. |
+
+The three secret and identity variables overwrite the files on every start. Values passed as environment variables are visible in `docker inspect`.
+
+A single network ID can also be passed as the container argument:
 
 ```bash
-zerotier-cli status
-zerotier-cli listnetworks
-zerotier-cli join <network-id>
+docker run -d ... lferrarotti74/zerotier:latest <network-id>
 ```
 
-## Available Commands
+### `local.conf` Settings
 
-The `zerotier-cli` utility supports various commands:
+The entrypoint writes these to [`local.conf`](https://docs.zerotier.com/config/#local-configuration-options) before starting ZeroTier.
 
-- `status` - Show ZeroTier service status
-- `info` - Show node identity and version
-- `join <network-id>` - Join a ZeroTier network
-- `leave <network-id>` - Leave a ZeroTier network
-- `listnetworks` - List joined networks
-- `peers` - List network peers
-- `get <network-id> <setting>` - Get network setting
-- `set <network-id> <setting>=<value>` - Set network setting
+**Applied only when `local.conf` is generated** (first start, or `ZT_OVERRIDE_LOCAL_CONF=true`):
 
-## Network Requirements
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `ZT_PRIMARY_PORT` | `9993` | Primary UDP/TCP port. Adjust the published port to match. |
+| `ZT_PORT_MAPPING_ENABLED` | `true` | Use uPnP/NAT-PMP port mapping. |
+| `ZT_ALLOW_TCP_FALLBACK_RELAY` | `true` | Allow relaying over TCP when UDP is blocked. |
+| `ZT_OVERRIDE_LOCAL_CONF` | unset | `true` regenerates `local.conf` on every start, **discarding manual edits**. |
 
-- The container requires `NET_ADMIN` and `SYS_ADMIN` capabilities
-- Access to `/dev/net/tun` device for VPN functionality
-- Persistent storage for ZeroTier identity and configuration
-- Internet connectivity for initial peer discovery
-- UDP port 9993 should be accessible (automatically handled by Docker)
+**Applied on every start:**
 
-## Network Configuration
+| Variable | Value | Description |
+|----------|-------|-------------|
+| `ZT_SECONDARY_PORT` | port number | Secondary port. |
+| `ZT_TERTIARY_PORT` | port number | Tertiary port. |
+| `ZT_ALLOW_SECONDARY_PORT` | `true` / `false` | Enable or disable the secondary port. |
+| `ZT_BIND` | comma-separated IPs | Bind only these addresses instead of all interfaces. |
+| `ZT_ALLOW_MANAGEMENT_FROM` | comma-separated CIDRs | Networks allowed to reach the local management API. |
+| `ZT_INTERFACE_PREFIX_BLACKLIST` | comma-separated prefixes | Interfaces ZeroTier must not use, e.g. `docker,veth`. |
+| `ZT_TCP_FALLBACK_RELAY` | `ip/port` | Custom TCP fallback relay. Does not replace a value already in `local.conf`. |
+| `ZT_FORCE_TCP_RELAY` | `true` / `false` | Force traffic through the TCP relay. Does not replace a value already in `local.conf`. |
+| `ZT_MULTICORE_ENABLED` | `true` / `false` | Multi-core packet processing, see [below](#multithreading-multi-core-packet-processing). |
+| `ZT_MULTI_PATH_MODE` | number | Writes `multipathMode`. **No effect:** ZeroTier 1.14.2 does not read this setting. |
 
-### Common Network Settings
+`local.conf` persists in the data volume:
+- Removing a variable does not remove its setting.
+- To change a value marked above as generation-only or not replaced, or to drop a setting, start once with `ZT_OVERRIDE_LOCAL_CONF=true`.
 
-**Allow Managed Routes:**
-```bash
-docker exec zerotier-one zerotier-cli set <network-id> allowManaged=1
-```
+### Other Settings
 
-**Allow Global Routes:**
-```bash
-docker exec zerotier-one zerotier-cli set <network-id> allowGlobal=1
-```
-
-**Allow Default Route Override:**
-```bash
-docker exec zerotier-one zerotier-cli set <network-id> allowDefault=1
-```
+| Variable | Description |
+|----------|-------------|
+| `ZT_PLANET_URL_FILE` | URL of a custom `planet` file, e.g. from a private controller. Downloaded on every start with up to 4 attempts. If it fails or the file is under 100 bytes, the existing file is kept. |
+| `ZT_DEVICEMAP` | Interface name for the joined network (up to 15 characters). Works with **one** network only. |
 
 ### Multithreading (Multi-core Packet Processing)
 
 ZeroTier One supports a beta multi-core packet processing mode (Linux/FreeBSD
-only). It's disabled by default and mostly benefits LAN throughput. To enable
-it, set the `ZT_MULTICORE_ENABLED` environment variable to `true`:
+only). It's disabled by default and mostly benefits LAN throughput.
 
-```bash
-docker run -d \
-  --name zerotier-one \
-  -e ZT_MULTICORE_ENABLED=true \
-  ... \
-  lferrarotti74/zerotier
-```
-
-When enabled, the entrypoint automatically:
-- Sets `concurrency` to half of the container's detected physical cores
-  (minimum 1)
+With `ZT_MULTICORE_ENABLED=true` the entrypoint also:
+- Sets `concurrency` to half of the CPUs reported by `nproc` (minimum 1)
 - Forces `cpuPinningEnabled` to `false` (CPU pinning is experimental and can
   be counterproductive if the container is limited via `--cpuset-cpus` or
-  `--cpus` to fewer cores than the calculated `concurrency` value)
+  `--cpus`)
 
-These values are written to `local.conf` and are not individually
-configurable — only `ZT_MULTICORE_ENABLED` is exposed. See the
-[official multithreading documentation](https://docs.zerotier.com/multithreading/)
-for more details.
+See the [official multithreading documentation](https://docs.zerotier.com/multithreading/).
+
+## Health Check
+
+The image checks every 60 seconds that the local API answers. With `ZEROTIER_JOIN_NETWORKS` set, the joined network must also report `OK`, so the container stays unhealthy until the node is authorized.
+
+## Known Limitations
+
+- **Several networks in `ZEROTIER_JOIN_NETWORKS`:** they are joined, but the health check always reports the container as unhealthy.
+- **Several network IDs as container arguments:** none of them is joined. Use `ZEROTIER_JOIN_NETWORKS`.
+- **Network IDs as arguments** are not covered by the health check.
+- **`ZT_DEVICEMAP`** writes an unusable mapping when more than one network is listed.
+
+## Network Requirements
+
+- `NET_ADMIN` and `SYS_ADMIN` capabilities
+- Access to the `/dev/net/tun` device
+- Persistent storage for the ZeroTier identity and configuration
+- Internet connectivity for initial peer discovery
 
 ## Building from Source
 
@@ -259,9 +271,9 @@ For ZeroTier-specific support, please refer to:
 
 ## License
 
-This project is licensed under the BSL (Business Source License) v1.1 - see the [LICENSE](LICENSE) file for details.
+The Docker packaging in this repository is licensed under the MIT License, see [LICENSE](LICENSE).
 
-**Important**: This Docker container packages ZeroTier One, which is subject to ZeroTier's licensing terms. Please review the licensing information above and the original project's license before use.
+**Important**: This Docker container packages ZeroTier One, which is subject to ZeroTier's own license (BSL 1.1). Please review the licensing information above and the original project's license before use.
 
 ## Related Links
 

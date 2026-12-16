@@ -76,17 +76,17 @@ As this project grows, additional maintainers may be welcomed. The path to maint
    - Participate in discussions and reviews
 
 2. **Trusted Contributor** (6+ months)
-   - Demonstrate deep understanding of Docker and HDHomeRun integration
+   - Demonstrate deep understanding of Docker and ZeroTier integration
    - Provide helpful code reviews
    - Show commitment to project values
 
 3. **Maintainer Candidate**
    - Nominated by current maintainer
-   - Demonstrate expertise in Docker, networking, or HDHomeRun devices
+   - Demonstrate expertise in Docker, networking, or ZeroTier
    - Show leadership in community interactions
 
 ### Selection Criteria
-- Technical expertise in Docker, networking, or HDHomeRun devices
+- Technical expertise in Docker, networking, or ZeroTier
 - Commitment to project's long-term success
 - Excellent communication skills
 - Collaborative approach to problem-solving
@@ -105,9 +105,9 @@ As this project grows, additional maintainers may be welcomed. The path to maint
 ### Code Review Standards
 - **Quality**: Code meets Docker best practices and includes testing
 - **Documentation**: Changes are properly documented
-- **Compatibility**: Backward compatibility with HDHomeRun devices maintained
+- **Compatibility**: Backward compatibility of the container interface maintained
 - **Security**: No security vulnerabilities introduced
-- **Functionality**: Changes tested with actual HDHomeRun hardware when possible
+- **Functionality**: Changes tested on a ZeroTier network when possible
 
 ### Merge Requirements
 - Approval from maintainer
@@ -118,7 +118,7 @@ As this project grows, additional maintainers may be welcomed. The path to maint
 
 ### Release Process
 1. Maintainer creates release candidate
-2. Test with various HDHomeRun devices
+2. Test on a ZeroTier network
 3. Update documentation and version numbers
 4. Create and publish Docker Hub release
 5. Create GitHub release with changelog
@@ -178,6 +178,6 @@ For maintainer-specific inquiries or to report issues with the maintenance proce
 
 ## Acknowledgments
 
-Thanks to all contributors who help make LibHdHomerun-Docker better for the HDHomeRun community. Special recognition goes to Silicondust for creating the original libhdhomerun library that this project containerizes.
+Thanks to all contributors who help make ZeroTier-Docker better. Special recognition goes to ZeroTier, Inc. for creating the original ZeroTier One software that this project containerizes.
 
 *"The best way to find yourself is to lose yourself in the service of others." - Mahatma Gandhi*

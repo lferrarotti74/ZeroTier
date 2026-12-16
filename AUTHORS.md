@@ -63,7 +63,7 @@ If you've contributed to this project and aren't listed here:
 - **Total Contributors**: 1 person
 - **Project Started**: 2024
 - **Docker Image Size**: Optimized for minimal footprint
-- **Supported Architectures**: Multi-platform (amd64, arm64)
+- **Supported Architectures**: Multi-platform (amd64, 386, arm, arm64, riscv64, ppc64le, s390x)
 - **Countries Represented**: 1 (Italy)
 
 *This file is updated regularly. Contributors are encouraged to add themselves or ask maintainers for inclusion.*
@@ -72,9 +72,9 @@ If you've contributed to this project and aren't listed here:
 
 ## Legal Notice
 
-By contributing to LibHdHomerun-Docker, contributors agree that their contributions will be licensed under the same license as the project (MIT License).
+By contributing to ZeroTier-Docker, contributors agree that their contributions will be licensed under the same license as the project (MIT License).
 
-All contributors retain copyright to their individual contributions, but grant LibHdHomerun-Docker a perpetual, irrevocable license to use, modify, and distribute their contributions as part of the project.
+All contributors retain copyright to their individual contributions, but grant ZeroTier-Docker a perpetual, irrevocable license to use, modify, and distribute their contributions as part of the project.
 
 ---
 

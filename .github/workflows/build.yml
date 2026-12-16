@@ -32,7 +32,7 @@ on:
       - "main"
     paths-ignore:
       # Documentation files
-      - '*.md'
+      - '**.md'
       - 'docs/**'
       - '.github/**/*.md'
       
@@ -74,53 +74,11 @@ on:
       - 'CONTRIBUTING*'
       - 'AUTHORS*'
       - 'MAINTAINERS*'
+  # No paths-ignore here: required checks of a skipped workflow stay pending.
+  # Documentation-only pull requests are detected in the check-base-image job.
   pull_request:
     branches:
       - "main"
-    paths-ignore:
-      # Documentation files
-      - '*.md'
-      - 'docs/**'
-      - '.github/**/*.md'
-
-      # License and legal files
-      - 'LICENSE*'
-      - 'COPYING*'
-      - 'COPYRIGHT*'
-
-      # Git and GitHub specific files
-      - '.gitignore'
-      - '.gitattributes'
-      - '.github/ISSUE_TEMPLATE/**'
-      - '.github/PULL_REQUEST_TEMPLATE/**'
-      - '.github/dependabot.yml'
-      - '.github/CODEOWNERS'
-
-      # Editor and IDE files
-      - '.vscode/**'
-      - '.idea/**'
-      - '*.swp'
-      - '*.swo'
-      - '*~'
-
-      # Package manager files that don't affect builds
-      - '.npmignore'
-      - '.dockerignore'
-      - '.eslintignore'
-      - '.prettierignore'
-
-      # CI/CD configuration for other systems
-      - '.travis.yml'
-      - '.circleci/**'
-      - 'Jenkinsfile'
-      - '.gitlab-ci.yml'
-
-      # Common non-code files
-      - '*.txt'
-      - 'CHANGELOG*'
-      - 'CONTRIBUTING*'
-      - 'AUTHORS*'
-      - 'MAINTAINERS*'
 
 env:
   REGISTRY_IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/zerotier
@@ -131,12 +89,32 @@ jobs:
   # Only scheduled runs are skipped when nothing changed; every other trigger always builds.
   check-base-image:
     runs-on: ubuntu-latest
-    permissions: {}
+    permissions:
+      pull-requests: read
     outputs:
+      docs_only: ${{ steps.changes.outputs.docs_only }}
       should_build: ${{ steps.check.outputs.should_build }}
       update_reason: ${{ steps.check.outputs.update_reason }}
       alpine_digest: ${{ steps.check.outputs.digest }}
     steps:
+      # Keep the pattern in step with the push paths-ignore list above
+      - name: Check for documentation-only pull request
+        id: changes
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          IGNORED='\.md$|^docs/|^(LICENSE|COPYING|COPYRIGHT)|^\.git(ignore|attributes)$|^\.github/(ISSUE_TEMPLATE|PULL_REQUEST_TEMPLATE)/|^\.github/(dependabot\.yml|CODEOWNERS)$|^\.(vscode|idea|circleci)/|^[^/]*(\.sw[po]|~|\.txt)$|^\.(npmignore|dockerignore|eslintignore|prettierignore|travis\.yml|gitlab-ci\.yml)$|^Jenkinsfile$'
+          DOCS_ONLY=false
+          # If the file list cannot be read, run everything
+          if FILES=$(gh api --paginate "/repos/$REPOSITORY/pulls/$PR_NUMBER/files" --jq '.[] | .filename, (.previous_filename // empty)') \
+            && [ -n "$FILES" ] && ! grep -qvE "$IGNORED" <<< "$FILES"; then
+            DOCS_ONLY=true
+          fi
+          echo "docs_only=$DOCS_ONLY" | tee -a "$GITHUB_OUTPUT"
+
       - name: Check Alpine Linux updates
         id: check
         if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.update_digest)
@@ -168,7 +146,8 @@ jobs:
     name: SonarQube Analysis
     runs-on: ubuntu-latest
     if: >
-      (github.event_name == 'push' || github.event_name == 'pull_request') ||
+      github.event_name == 'push' ||
+      (github.event_name == 'pull_request' && needs.check-base-image.outputs.docs_only != 'true') ||
       (github.event_name == 'schedule' && needs.check-base-image.outputs.should_build == 'true')
     needs: [check-base-image]
     steps:
