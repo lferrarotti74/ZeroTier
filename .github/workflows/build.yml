@@ -266,6 +266,10 @@ jobs:
           images: |
             ${{ env.REGISTRY_IMAGE }}
             ${{ env.GHCR_IMAGE }}
+          # Overrides the license detected from the repository (MIT only):
+          # the image also contains ZeroTier One under Apache 2.0
+          labels: |
+            org.opencontainers.image.licenses=MIT AND Apache-2.0
    
       - name: Log in to Docker Hub
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
