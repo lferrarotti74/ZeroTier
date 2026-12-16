@@ -229,15 +229,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         
-      - name: Set Environment
-        uses: c-py/action-dotenv-to-setenv@925b5d99a3f1e4bd7b4e9928be4e2491e29891d9 # v5
-        id: source-env
-        with:
-          env-file: env/.env
-          
-      - name: Echo ZerotierOne Version from env file
-        run: | 
-          echo ${{ steps.source-env.outputs.zerotierone_version }} >> "$GITHUB_ENV"
+      # A shell step, so that no action image has to be built from Docker Hub
+      - name: Set ZeroTier One version from env file
+        run: grep '^ZEROTIERONE_VERSION=' env/.env >> "$GITHUB_ENV"
       
       # Generate smart cache buster based on trigger type:
       # - Schedule/Manual runs: Full cache invalidation with timestamp
@@ -379,15 +373,9 @@ jobs:
           echo "Digest files retrieved:"
           ls -l /tmp/digests
 
-      - name: Set Environment
-        uses: c-py/action-dotenv-to-setenv@925b5d99a3f1e4bd7b4e9928be4e2491e29891d9 # v5
-        id: source-env
-        with:
-          env-file: env/.env
-
-      - name: Echo ZerotierOne Version from env file
-        run: | 
-          echo ${{ steps.source-env.outputs.zerotierone_version }} >> "$GITHUB_ENV"
+      # A shell step, so that no action image has to be built from Docker Hub
+      - name: Set ZeroTier One version from env file
+        run: grep '^ZEROTIERONE_VERSION=' env/.env >> "$GITHUB_ENV"
 
       - name: Log in to Docker Hub
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0

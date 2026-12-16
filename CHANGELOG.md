@@ -54,6 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The image license label is `MIT AND Apache-2.0` and the source label points to
   this repository
 - The image ships ZeroTier's license files in `/usr/share/licenses/zerotier/`
+- Startup messages no longer begin with a carriage return, so journald-based log
+  viewers such as VyOS `show container log` no longer show them as `blob data`
 
 ### Security
 - Network IDs are validated; a crafted value could previously run commands as root

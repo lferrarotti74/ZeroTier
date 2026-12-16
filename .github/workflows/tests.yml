@@ -1,7 +1,8 @@
 name: Script tests
 
 # Runs tests/run.sh against the published image with the scripts from this branch.
-# No secrets needed, and no ZeroTier network is contacted.
+# No secrets needed, and no ZeroTier network is contacted. The image comes from
+# GitHub's registry, so that Docker Hub limits and sign-in errors do not apply.
 
 on:
   pull_request:
@@ -24,4 +25,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Run container tests
+        env:
+          IMAGE: ghcr.io/lferrarotti74/zerotier:latest
         run: tests/run.sh

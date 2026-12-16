@@ -5,12 +5,12 @@ DEFAULT_PRIMARY_PORT=9993
 DAEMON_JOB=""
 
 log_header() {
-  printf "\r=>"
+  printf "=>"
   return 0
 }
 
 log_detail_header() {
-  printf "\r===>"
+  printf "===>"
   return 0
 }
 

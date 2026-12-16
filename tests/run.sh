@@ -28,6 +28,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Fetch the image once: without it every test would fail for the same reason
+if ! docker image inspect "$IMAGE" >/dev/null 2>&1 && ! docker pull -q "$IMAGE" >/dev/null; then
+  echo "Cannot get the image $IMAGE, no tests were run" >&2
+  exit 1
+fi
+
 # start <name> [docker options...] [-- container arguments...]
 start() {
   local name=$1 opts=() network=(--network none) option
