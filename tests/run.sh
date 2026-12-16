@@ -30,14 +30,15 @@ trap cleanup EXIT
 
 # start <name> [docker options...] [-- container arguments...]
 start() {
-  local name=$1 opts=() network=(--network none)
+  local name=$1 opts=() network=(--network none) option
   shift
-  while [ $# -gt 0 ] && [ "$1" != "--" ]; do
-    [ "$1" = "--network" ] && network=()
-    opts+=("$1")
+  while [[ $# -gt 0 ]]; do
+    option=$1
     shift
+    [[ "$option" == "--" ]] && break
+    [[ "$option" == "--network" ]] && network=()
+    opts+=("$option")
   done
-  [ $# -gt 0 ] && shift
   docker run -d --name "$PREFIX-$name" "${network[@]}" \
     --cap-add NET_ADMIN --cap-add SYS_ADMIN --device /dev/net/tun \
     -v "$WORK/entrypoint.sh:/entrypoint.sh:ro" -v "$WORK/healthcheck.sh:/healthcheck.sh:ro" \
@@ -45,24 +46,24 @@ start() {
 }
 
 in_c() { local name=$1; shift; docker exec "$PREFIX-$name" sh -c "$*"; }
-logs() { docker logs "$PREFIX-$1" 2>&1; }
-status() { docker inspect -f '{{.State.Status}}' "$PREFIX-$1"; }
-code() { docker inspect -f '{{.State.ExitCode}}' "$PREFIX-$1"; }
-remove() { docker rm -f "$PREFIX-$1" >/dev/null; }
-healthy() { in_c "$1" /healthcheck.sh >/dev/null 2>&1; }
-setting() { in_c "$1" "sudo cat $Z/local.conf" | jq -c ".settings.$2"; }
+logs() { local name=$1; docker logs "$PREFIX-$name" 2>&1; }
+status() { local name=$1; docker inspect -f '{{.State.Status}}' "$PREFIX-$name"; }
+code() { local name=$1; docker inspect -f '{{.State.ExitCode}}' "$PREFIX-$name"; }
+remove() { local name=$1; docker rm -f "$PREFIX-$name" >/dev/null; }
+healthy() { local name=$1; in_c "$name" /healthcheck.sh >/dev/null 2>&1; }
+setting() { local name=$1 key=$2; in_c "$name" "sudo cat $Z/local.conf" | jq -c ".settings.$key"; }
 
 # wait_for <seconds> <command...>
 wait_for() {
   local end=$((SECONDS + $1))
   shift
   until "$@" >/dev/null 2>&1; do
-    [ $SECONDS -lt $end ] || return 1
+    [[ $SECONDS -lt $end ]] || return 1
     sleep 0.5
   done
 }
-ready() { logs "$1" | grep -q 'zerotier-cli info:'; }
-exited() { [ "$(status "$1")" = exited ]; }
+ready() { local name=$1; logs "$name" | grep -q 'zerotier-cli info:'; }
+exited() { local name=$1; [[ "$(status "$name")" == "exited" ]]; }
 
 check() {
   local label=$1
@@ -75,7 +76,7 @@ check() {
     echo "  FAIL  $label"
   fi
 }
-is() { [ "$1" = "$2" ]; }
+is() { local actual=$1 expected=$2; [[ "$actual" == "$expected" ]]; }
 
 # create_network <name> <port> <suffix>: network on the container's own controller
 create_network() {
@@ -220,4 +221,4 @@ remove args
 
 echo
 echo "$PASSED passed, $FAILED failed"
-[ "$FAILED" -eq 0 ]
+[[ "$FAILED" -eq 0 ]]
