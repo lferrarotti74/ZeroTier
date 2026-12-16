@@ -11,7 +11,7 @@ We actively support the following versions of ZeroTier-Docker with security upda
 
 ### Licensing
 
-The Docker packaging is MIT licensed. ZeroTier One 1.14.2 is covered by the Business Source License 1.1; see the [README](README.md#%EF%B8%8F-important-licensing-information).
+The Docker packaging is MIT licensed. ZeroTier One 1.14.2 is licensed under the Apache License 2.0 since 2026-01-01 (previously Business Source License 1.1); see the [README](README.md#%EF%B8%8F-important-licensing-information).
 
 ## Reporting a Vulnerability
 

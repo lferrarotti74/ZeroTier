@@ -120,10 +120,15 @@ ARG VERSION=1.12.0 # Default value provided
 LABEL org.opencontainers.image.title="zerotier"
 LABEL org.opencontainers.image.version="${VERSION}"
 LABEL org.opencontainers.image.description="ZeroTier One as Docker Image"
-LABEL org.opencontainers.image.licenses="MIT"
-LABEL org.opencontainers.image.source="https://github.com/lferrarotti74/ZeroTierOne"
+LABEL org.opencontainers.image.licenses="MIT AND Apache-2.0"
+LABEL org.opencontainers.image.source="https://github.com/lferrarotti74/ZeroTier"
 
 COPY --from=stage /ZeroTierOne/zerotier-one /usr/sbin
+
+# ZeroTier's license notice, and the Apache 2.0 text it changed to on 2026-01-01.
+# Review both when upgrading ZeroTier: 1.16.0 and later are licensed differently.
+COPY --from=stage /ZeroTierOne/LICENSE.txt /usr/share/licenses/zerotier/LICENSE.txt
+COPY licenses/Apache-2.0.txt /usr/share/licenses/zerotier/Apache-2.0.txt
 
 RUN ln -sf /usr/sbin/zerotier-one /usr/sbin/zerotier-idtool && \
     ln -sf /usr/sbin/zerotier-one /usr/sbin/zerotier-cli && \

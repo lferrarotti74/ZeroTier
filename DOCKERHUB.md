@@ -116,4 +116,4 @@ Also published to `ghcr.io/lferrarotti74/zerotier`.
 
 ## ⚖️ License
 
-The Docker packaging is MIT licensed. ZeroTier One inside the image is covered by ZeroTier's [Business Source License 1.1](https://github.com/zerotier/ZeroTierOne/blob/1.14.2/LICENSE.txt), which restricts some commercial and government uses.
+The Docker packaging is MIT licensed. ZeroTier One 1.14.2 inside the image is licensed under the Apache License 2.0: it was released under the Business Source License 1.1, which [changed to Apache 2.0](https://github.com/zerotier/ZeroTierOne/blob/1.14.2/LICENSE.txt) on 2026-01-01. Both texts are in `/usr/share/licenses/zerotier/`.

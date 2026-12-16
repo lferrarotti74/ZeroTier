@@ -32,15 +32,16 @@ This repository and the image it builds contain two differently licensed parts:
 | Part | License |
 |------|---------|
 | Docker packaging (Dockerfile, scripts, workflows, documentation) | MIT, see [LICENSE](LICENSE) |
-| ZeroTier One **v1.14.2**, compiled into the image | [Business Source License 1.1](https://github.com/zerotier/ZeroTierOne/blob/1.14.2/LICENSE.txt) |
+| ZeroTier One **v1.14.2**, compiled into the image | [Apache License 2.0](licenses/Apache-2.0.txt) |
 
-ZeroTier's license for v1.14.2 restricts some uses, including selling hosted ZeroTier services, embedding it in commercial products that are not open source, and certain government uses. Read it before using the image commercially.
+ZeroTier released v1.14.2 under the Business Source License 1.1 with a change date of **2026-01-01**. From that date the [same license](https://github.com/zerotier/ZeroTierOne/blob/1.14.2/LICENSE.txt) places this version under Apache 2.0, so the earlier restrictions on hosted services, commercial products and government use no longer apply to it. The image includes both texts in `/usr/share/licenses/zerotier/`.
 
-**When upgrading to ZeroTier One v1.16.0** and later versions, please note:
-- The ZeroTier controller functionality has additional **commercial use restrictions**
-- **Non-commercial use** remains free for businesses, academic institutions, and personal use
-- **Commercial use** of the controller (such as offering ZeroTier network management as a SaaS service) requires a commercial license
-- **Client/node functionality** remains freely available for all use cases
+Third-party libraries bundled with ZeroTier and the Alpine packages in the image keep their own licenses.
+
+**ZeroTier One v1.16.0 and later** are licensed differently, so check this before upgrading:
+- Most of the code, including the normal client, is under the [Mozilla Public License 2.0](https://github.com/zerotier/ZeroTierOne/blob/main/LICENSE-MPL.txt)
+- The controller and the rest of `nonfree/` are under a [source-available license](https://github.com/zerotier/ZeroTierOne/blob/main/nonfree/LICENSE.md) that is free for non-commercial use only; use by or for a business, government or non-profit organization counts as commercial
+- A plain `make`, as used by this Dockerfile, does not build the controller
 
 See also the [ZeroTier Pricing Page](https://www.zerotier.com/pricing/).
 
@@ -271,7 +272,7 @@ For ZeroTier-specific support, please refer to:
 
 The Docker packaging in this repository is licensed under the MIT License, see [LICENSE](LICENSE).
 
-**Important**: This Docker container packages ZeroTier One, which is subject to ZeroTier's own license (BSL 1.1). Please review the licensing information above and the original project's license before use.
+The image also contains ZeroTier One 1.14.2, which is licensed under the Apache License 2.0 since 2026-01-01. See [Important Licensing Information](#%EF%B8%8F-important-licensing-information).
 
 ## Related Links
 
