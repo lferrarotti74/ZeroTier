@@ -140,7 +140,7 @@ For answers to common questions about this code of conduct, see the FAQ at
 
 - Focus on technical merit and project goals
 - Provide constructive feedback on Docker implementations
-- Share knowledge about HDHomeRun devices and configurations
+- Share knowledge about ZeroTier networks and configurations
 - Help newcomers understand the project architecture
 
 ### Issue Reporting
@@ -160,7 +160,7 @@ For answers to common questions about this code of conduct, see the FAQ at
 ### Community Participation
 
 - Welcome new contributors and help them get started
-- Share your Docker and HDHomeRun expertise with others
+- Share your Docker and ZeroTier expertise with others
 - Participate in discussions constructively
 - Respect different levels of technical experience
 

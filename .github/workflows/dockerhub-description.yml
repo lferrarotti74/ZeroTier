@@ -1,0 +1,29 @@
+name: Sync Docker Hub description
+
+# Publishes DOCKERHUB.md as the Docker Hub repository overview.
+# Edits made directly on the Docker Hub website are overwritten.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'DOCKERHUB.md'
+      - '.github/workflows/dockerhub-description.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dockerhub-description-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sync:
+    uses: lferrarotti74/github-workflows-templates/.github/workflows/dockerhub-description.yml@4c9729c7427e8f1914e3aae4891169120aad39c8
+    with:
+      repository: lferrarotti74/zerotier
+      short_description: "ZeroTier One in a multi-architecture Alpine container"
+    secrets:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}

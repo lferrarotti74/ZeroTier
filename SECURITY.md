@@ -4,16 +4,14 @@
 
 We actively support the following versions of ZeroTier-Docker with security updates:
 
-| Version | Supported          | ZeroTier Version | License |
-| ------- | ------------------ | ---------------- | ------- |
-| 2025.x  | :white_check_mark: | 1.14.2          | BSL v1.1 |
-| 2024.x  | :x:                | 1.12.x          | BSL v1.1 |
+| Image | Supported | ZeroTier Version |
+| ----- | --------- | ---------------- |
+| `latest` and `1.14.2` | :white_check_mark: | 1.14.2 |
+| Older builds | :x: | |
 
-### Important Licensing Information
+### Licensing
 
-- **Current Version (1.14.2)**: Available under BSL v1.1 license
-- **Future Versions (1.16.0+)**: Will include additional commercial restrictions for controller functionality
-- **Non-Commercial Use**: Always remains free for businesses, academic institutions, and personal use
+The Docker packaging is MIT licensed. ZeroTier One 1.14.2 is covered by the Business Source License 1.1; see the [README](README.md#%EF%B8%8F-important-licensing-information).
 
 ## Reporting a Vulnerability
 
@@ -80,7 +78,7 @@ Please provide the following information in your report:
 
 1. **Keep Updated**: Always use the latest version
 2. **Network Security**: Run containers in isolated networks
-3. **User Permissions**: Don't run as root unless necessary
+3. **Capabilities**: Grant only the capabilities and devices listed in the README
 4. **Host Security**: Keep Docker and host OS updated
 5. **Resource Limits**: Set appropriate CPU/memory limits
 
@@ -97,7 +95,8 @@ Please provide the following information in your report:
 ### Current Security Measures
 
 - **Multi-stage Builds**: Minimal attack surface
-- **Non-root User**: Container runs as non-privileged user
+- **Unprivileged entrypoint**: The container starts as the `zerotier` user. That user has passwordless `sudo`, and the ZeroTier daemon runs as root, so treat the container as privileged
+- **SBOM and provenance**: Attached to published images
 - **Dependency Scanning**: Automated vulnerability scanning with Docker Scout
 - **Code Analysis**: SonarQube security analysis
 - **Supply Chain**: Dependabot for dependency updates
@@ -105,7 +104,6 @@ Please provide the following information in your report:
 ### Planned Security Enhancements
 
 - Container signing and verification
-- SBOM (Software Bill of Materials) generation
 - Runtime security monitoring integration
 - Security policy enforcement
 
@@ -143,7 +141,7 @@ We appreciate security researchers and users who help improve our security:
 
 ---
 
-**Last Updated**: January 2024
+**Last Updated**: December 2026
 **Next Review**: Quarterly
 
 *This security policy is subject to updates. Check back regularly for the latest version.*

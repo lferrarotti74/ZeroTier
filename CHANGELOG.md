@@ -17,18 +17,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Licensing information for ZeroTier versions
 - `ZT_MULTICORE_ENABLED` environment variable to enable ZeroTier's multi-core
   packet processing (multithreading). When set to `true`, `concurrency` is
-  auto-calculated as half of the container's detected physical cores (via
+  auto-calculated as half of the CPUs reported in the container (via
   `nproc`, minimum 1) and `cpuPinningEnabled` is always forced to `false`
+- Docker Hub overview (`DOCKERHUB.md`), published automatically from `main`
+- Documentation of all environment variables and known limitations
+- Daily rebuild when the Alpine base image changes
+- Images for 386, arm/v6, riscv64, ppc64le and s390x
 
 ### Changed
 - Updated project documentation to follow community standards
 - Migrated from LibHdHomerun to ZeroTier One
+- Documentation-only changes no longer build the image
 
 ### Deprecated
 
 ### Removed
 
 ### Fixed
+- CLI examples now use `sudo`; without it `zerotier-cli` fails in the container
+- Docker Compose example now uses `ZEROTIER_JOIN_NETWORKS`
+- Project documents no longer refer to LibHdHomerun
+- Licensing statements distinguish the MIT packaging from ZeroTier One (BSL 1.1)
 
 ### Security
 

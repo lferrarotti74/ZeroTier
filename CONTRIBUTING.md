@@ -55,41 +55,38 @@ This project and everyone participating in it is governed by our [Code of Conduc
 1. Fork the repository on GitHub
 2. Clone your fork locally:
    ```bash
-   git clone https://github.com/lferrarotti74/LibHdHomerun-Docker.git
-   cd LibHdHomerun-Docker
+   git clone https://github.com/<your-user>/ZeroTier.git
+   cd ZeroTier
    ```
-3. Build the Docker image locally:
+3. Build the Docker image locally (the version is set in `env/.env`):
    ```bash
-   docker build -t libhdhomerun-docker:dev .
+   docker build --build-arg VERSION=1.14.2 -t zerotier-docker:dev .
    ```
-4. Create a branch for your changes:
+4. Create a branch from `dev` for your changes:
    ```bash
-   git checkout -b feature/your-feature-name
+   git checkout -b feature/your-feature-name origin/dev
    ```
 
 ### Testing Your Changes
 
-1. **Build and test the Docker image:**
+1. **Start the image:**
    ```bash
-   docker build -t libhdhomerun-docker:test .
+   docker run -d --name zerotier-test \
+     --cap-add NET_ADMIN --cap-add SYS_ADMIN --device /dev/net/tun \
+     zerotier-docker:dev
    ```
-
 2. **Test basic functionality:**
    ```bash
-   # Test discovery (requires HDHomeRun on network)
-   docker run --rm --network host libhdhomerun-docker:test /libhdhomerun/hdhomerun_config discover
-   
-   # Test help command
-   docker run --rm libhdhomerun-docker:test /libhdhomerun/hdhomerun_config
+   docker logs zerotier-test
+   docker exec zerotier-test sudo zerotier-cli info
+   docker exec zerotier-test sudo cat /var/lib/zerotier-one/local.conf
    ```
-
-3. **Test with your HDHomeRun device (if available):**
+3. **Clean up:**
    ```bash
-   # Replace with your device IP
-   docker run --rm --network host libhdhomerun-docker:test /libhdhomerun/hdhomerun_config 192.168.1.100 get /sys/version
+   docker rm -f zerotier-test
    ```
 
-Make sure all tests pass before submitting your changes.
+If you add or change an environment variable, update both `README.md` and `DOCKERHUB.md`.
 
 ## Development Guidelines
 
@@ -117,7 +114,7 @@ Add user authentication feature
 ```
 
 ### Branch Naming
-- Use descriptive names: `feature/multi-arch-support`, `bugfix/discovery-timeout`, `docs/usage-examples`
+- Use descriptive names: `feature/multi-arch-support`, `bugfix/healthcheck-timeout`, `docs/usage-examples`
 - Use lowercase and hyphens
 
 ## Submitting Changes
@@ -139,7 +136,7 @@ Add user authentication feature
 3. **After submitting:**
    - Be responsive to feedback from maintainers
    - Make requested changes promptly
-   - Keep your branch up to date with the main branch
+   - Keep your branch up to date with `dev`, which is the target branch for pull requests
 
 ### Pull Request Template
 Please include:
@@ -147,7 +144,7 @@ Please include:
 - What problem this solves or what feature it adds
 - How you tested your changes (include Docker commands used)
 - Any breaking changes to the container interface
-- Test results with HDHomeRun devices (if applicable)
+- Test results on a ZeroTier network (if applicable)
 - Image size impact (before/after)
 
 ## Reporting Issues
@@ -163,7 +160,7 @@ Please include:
 - Include relevant system information:
   - Docker version
   - Host OS (Linux/macOS/Windows)
-  - HDHomeRun model and firmware version
+  - ZeroTier version and network configuration
   - Network configuration
 - Add command output or error messages
 - Use the appropriate issue template
@@ -206,7 +203,7 @@ Contributors will be recognized in:
 
 ## License
 
-By contributing to LibHdHomerun-Docker, you agree that your contributions will be licensed under the same license as the project (MIT License).
+By contributing to ZeroTier-Docker, you agree that your contributions will be licensed under the same license as the project (MIT License).
 
 ---
 
