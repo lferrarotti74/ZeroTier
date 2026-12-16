@@ -47,7 +47,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI examples now use `sudo`; without it `zerotier-cli` fails in the container
 - Docker Compose example now uses `ZEROTIER_JOIN_NETWORKS`
 - Project documents no longer refer to LibHdHomerun
-- Licensing statements distinguish the MIT packaging from ZeroTier One (BSL 1.1)
+- Licensing statements distinguish the MIT packaging from ZeroTier One
+- Licensing statements now say that ZeroTier One 1.14.2 is under Apache 2.0:
+  its Business Source License 1.1 reached the change date on 2026-01-01
+- Corrected the license notes for ZeroTier One 1.16.0 and later
+- The image license label is `MIT AND Apache-2.0` and the source label points to
+  this repository
+- The image ships ZeroTier's license files in `/usr/share/licenses/zerotier/`
 
 ### Security
 - Network IDs are validated; a crafted value could previously run commands as root
