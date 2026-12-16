@@ -123,7 +123,8 @@ mkztfile() {
 
 # Comma-separated list to a JSON array, ignoring blanks around the entries
 json_list() {
-  jq -cn --arg list "$1" '$list | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0))'
+  list=$1
+  jq -cn --arg list "$list" '$list | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0))'
   return $?
 }
 
@@ -141,7 +142,8 @@ add_setting() {
 # This rejects error pages and truncated downloads; it does not verify who
 # signed the file.
 valid_planet() {
-  od -An -v -tu1 "$1" | awk '
+  planet_file=$1
+  od -An -v -tu1 "$planet_file" | awk '
     { for (i = 1; i <= NF; i++) b[n++] = $i }
     END {
       if (n < 179 || b[0] != 1) exit 1
@@ -172,7 +174,8 @@ valid_planet() {
 
 # True while the process exists and has not already exited
 running() {
-  [ -d "/proc/$1" ] && ! grep -qs '^State:.*Z' "/proc/$1/status"
+  process=$1
+  [ -d "/proc/$process" ] && ! grep -qs '^State:.*Z' "/proc/$process/status"
   return $?
 }
 
