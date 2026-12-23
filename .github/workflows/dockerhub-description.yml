@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   sync:
-    uses: lferrarotti74/github-workflows-templates/.github/workflows/dockerhub-description.yml@4c9729c7427e8f1914e3aae4891169120aad39c8
+    uses: lferrarotti74/github-workflows-templates/.github/workflows/dockerhub-description.yml@b7208c1ba0c77b73c4455ab670776a90c39b10a1
     with:
       repository: lferrarotti74/zerotier
       short_description: "ZeroTier One in a multi-architecture Alpine container"
